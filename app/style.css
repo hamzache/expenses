@@ -151,3 +151,4 @@ dialog h3 { margin: 18px 0 8px; font-size: 1rem; color: var(--muted); }
 .file-btn input { display: none; }
 .hint { color: var(--muted); font-size: .9rem; margin: 4px 0 8px; }
 .settings > .primary { width: 100%; margin-top: 16px; }
+button:disabled { opacity: .3; cursor: default; }
