@@ -464,7 +464,7 @@ $('banner-dismiss').addEventListener('click', async () => {
 });
 
 self.addEventListener('db-blocked', () => {
-  const msg = 'Another copy of Expenses is open (maybe a browser tab). Close it, then reopen the app.';
+  const msg = 'Expenses is still open somewhere else (a Chrome tab or an older window). Close it, swipe this app away, then open it again.';
   $('add-error').textContent = msg;
   toast(msg, 8000);
 });
@@ -488,7 +488,11 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function init() {
+  // If storage can't open (another copy of the app is holding it), say so instead of a blank screen.
+  const slow = setTimeout(() => self.dispatchEvent(new CustomEvent('db-blocked')), 4000);
   state.categories = await db.getSetting('categories', [...DEFAULT_CATEGORIES]);
+  clearTimeout(slow);
+  $('add-error').textContent = '';
   state.lowLimit = await db.getSetting('lowLimit', DEFAULT_LOW_LIMIT);
   state.month = monthKey(nowLocal());
   renderCatButtons($('add-cats'), null, pickAddCat);
