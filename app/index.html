@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0f5c4d" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1714" media="(prefers-color-scheme: dark)">
+  <title>Expenses</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <!-- ADD -->
+    <section id="screen-add" class="screen" aria-label="Add expense">
+      <form id="add-form" class="expense-form" novalidate autocomplete="off">
+        <label class="amount-wrap">
+          <span class="sr">Amount</span>
+          <input id="add-amount" name="amount" inputmode="decimal" placeholder="0" enterkeyhint="done" autofocus>
+          <span class="unit">DH</span>
+        </label>
+        <p class="error" id="add-error" role="alert"></p>
+        <div class="cats" id="add-cats" role="radiogroup" aria-label="Category"></div>
+        <input class="note" name="note" id="add-note" placeholder="Note (optional)" maxlength="80">
+        <details class="when">
+          <summary>Date: <span id="add-when-label">now</span></summary>
+          <input type="datetime-local" name="date" id="add-date">
+        </details>
+        <button class="primary" type="submit">Save</button>
+      </form>
+      <div class="toast" id="toast" aria-live="polite"></div>
+    </section>
+
+    <!-- SUMMARY -->
+    <section id="screen-summary" class="screen" aria-label="Summary" hidden>
+      <header class="month-bar">
+        <button class="icon" id="month-prev" aria-label="Previous month">‹</button>
+        <h1 id="month-label"></h1>
+        <button class="icon" id="month-next" aria-label="Next month">›</button>
+        <button class="icon gear" id="open-settings" aria-label="Settings">⚙</button>
+      </header>
+      <div class="banner" id="backup-banner" hidden>
+        <span>Back up your expenses so you don't lose them.</span>
+        <button id="banner-backup">Back up</button>
+        <button class="icon" id="banner-dismiss" aria-label="Dismiss">×</button>
+      </div>
+      <div class="total-card">
+        <div class="total-label">Spent this month</div>
+        <div class="total" id="sum-total"></div>
+        <div class="compare" id="sum-compare"></div>
+      </div>
+      <ul class="cat-list" id="sum-cats"></ul>
+      <h2 class="list-title" id="sum-list-title">Expenses</h2>
+      <ul class="exp-list" id="sum-items"></ul>
+      <p class="empty" id="sum-empty" hidden>No expenses this month yet.</p>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-tab="add" aria-current="page"><span>＋</span>Add</button>
+    <button data-tab="summary"><span>◔</span>Summary</button>
+  </nav>
+
+  <!-- EDIT -->
+  <dialog id="edit-dialog">
+    <form id="edit-form" class="expense-form" method="dialog" novalidate autocomplete="off">
+      <h2>Edit expense</h2>
+      <label class="amount-wrap small">
+        <span class="sr">Amount</span>
+        <input id="edit-amount" name="amount" inputmode="decimal">
+        <span class="unit">DH</span>
+      </label>
+      <p class="error" id="edit-error" role="alert"></p>
+      <div class="cats" id="edit-cats" role="radiogroup" aria-label="Category"></div>
+      <input class="note" name="note" id="edit-note" placeholder="Note (optional)" maxlength="80">
+      <input type="datetime-local" name="date" id="edit-date">
+      <div class="row">
+        <button type="button" class="danger" id="edit-delete">Delete</button>
+        <button type="button" id="edit-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- SETTINGS -->
+  <dialog id="settings-dialog">
+    <div class="settings">
+      <h2>Settings</h2>
+      <h3>Categories</h3>
+      <ul class="cat-edit" id="cat-edit"></ul>
+      <form id="cat-add" class="row">
+        <input id="cat-new" placeholder="New category" maxlength="30">
+        <button type="submit">Add</button>
+      </form>
+      <h3>Your data</h3>
+      <p class="hint" id="last-backup"></p>
+      <div class="stack">
+        <button id="do-backup">Back up (save file)</button>
+        <button id="do-csv">Export CSV (spreadsheet)</button>
+        <label class="file-btn">Restore from backup<input type="file" id="do-restore" accept=".json,application/json"></label>
+      </div>
+      <p class="hint" id="restore-msg" role="alert"></p>
+      <button class="primary" id="settings-close">Done</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
