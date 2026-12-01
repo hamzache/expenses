@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toBackupJSON, toCSV, parseBackup, mergeExpenses } from '../app/js/backup.js';
+import { toBackupJSON, toCSV, parseBackup, mergeExpenses, mergeCategories } from '../app/js/backup.js';
 
 const cats = ['Groceries', 'Transport'];
 const exps = [
@@ -26,17 +26,22 @@ test('rejects bad backups', () => {
   assert.equal(parseBackup(JSON.stringify(bad2)).ok, false);
 });
 
-test('merge by id does not duplicate, incoming wins', () => {
-  assert.equal(mergeExpenses(exps, exps).length, 2);
-  const changed = [{ ...exps[0], amount: 999 }];
-  const m = mergeExpenses(exps, changed);
-  assert.equal(m.length, 2);
-  assert.equal(m.find((x) => x.id === 'a').amount, 999);
-});
 
 test('CSV quotes commas and quotes', () => {
   const lines = toCSV(exps).trim().split(/\r?\n/);
   assert.equal(lines[0], 'date,amount_dh,category,note');
   assert.equal(lines[1], '2026-12-01T10:00,12.50,Groceries,"milk, ""fresh"""');
   assert.equal(lines[2], '2026-12-02T08:30,30.00,Transport,');
+});
+
+test('restore never overwrites an expense already on the phone', () => {
+  const edited = [{ ...exps[0], amount: 777 }];
+  const m = mergeExpenses(edited, exps);
+  assert.equal(m.length, 2);
+  assert.equal(m.find((x) => x.id === 'a').amount, 777);
+});
+
+test('restore merges category lists instead of replacing them', () => {
+  assert.deepEqual(mergeCategories(['Food', 'Rent'], ['Groceries', 'Food', ' Rent ', '']), ['Food', 'Rent', 'Groceries']);
+  assert.deepEqual(mergeCategories([], ['A', 'A']), ['A']);
 });

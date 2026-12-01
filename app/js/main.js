@@ -1,6 +1,6 @@
 import { parseAmount, formatDH } from './money.js';
 import { monthKey, summarizeMonth, previousMonth, nextMonth } from './summary.js';
-import { toBackupJSON, toCSV, parseBackup, mergeExpenses } from './backup.js';
+import { toBackupJSON, toCSV, parseBackup, mergeExpenses, mergeCategories } from './backup.js';
 import * as db from './db.js';
 
 const DEFAULT_CATEGORIES = ['Groceries', 'Eating out & café', 'Transport', 'Bills', 'Shopping', 'Health', 'Family', 'Other'];
@@ -165,14 +165,26 @@ $('edit-form').addEventListener('submit', async (ev) => {
   const parsed = parseAmount($('edit-amount').value);
   if (!parsed.ok) { $('edit-error').textContent = parsed.error; return; }
   if (!$('edit-date').value) { $('edit-error').textContent = 'Pick a date'; return; }
-  await db.updateExpense({ ...state.editing, amount: parsed.centimes, category: state.editCat, note: $('edit-note').value.trim(), date: $('edit-date').value });
+  try {
+    await db.updateExpense({ ...state.editing, amount: parsed.centimes, category: state.editCat, note: $('edit-note').value.trim(), date: $('edit-date').value });
+  } catch (err) {
+    console.error(err);
+    $('edit-error').textContent = 'Could not save. Please try again.';
+    return;
+  }
   $('edit-dialog').close();
   renderSummary();
 });
 $('edit-cancel').addEventListener('click', () => $('edit-dialog').close());
 $('edit-delete').addEventListener('click', async () => {
   if (!confirm('Delete this expense?')) return;
-  await db.deleteExpense(state.editing.id);
+  try {
+    await db.deleteExpense(state.editing.id);
+  } catch (err) {
+    console.error(err);
+    $('edit-error').textContent = 'Could not delete. Please try again.';
+    return;
+  }
   $('edit-dialog').close();
   renderSummary();
 });
@@ -276,15 +288,18 @@ $('do-restore').addEventListener('change', async (ev) => {
   if (!f) return;
   const r = parseBackup(await f.text());
   if (!r.ok) { $('restore-msg').textContent = r.error; return; }
-  if (!confirm(`Restore ${r.expenses.length} expenses from this backup? Expenses already on this phone are kept.`)) return;
-  const existing = await db.listExpenses();
-  const merged = mergeExpenses(existing, r.expenses);
-  await db.replaceAllExpenses(merged);
-  if (r.categories.length) {
-    state.categories = r.categories;
+  if (!confirm(`Restore ${r.expenses.length} expenses from this backup? Only missing expenses are added; nothing on this phone is changed or removed.`)) return;
+  try {
+    const existing = await db.listExpenses();
+    const merged = mergeExpenses(existing, r.expenses);
+    await db.replaceAllExpenses(merged);
+    state.categories = mergeCategories(state.categories, r.categories);
     await saveCategories();
+    $('restore-msg').textContent = `Restored ✓ — ${merged.length - existing.length} new, ${merged.length} expenses in total.`;
+  } catch (err) {
+    console.error(err);
+    $('restore-msg').textContent = 'Restore failed. Nothing was changed. Please try again.';
   }
-  $('restore-msg').textContent = `Restored ✓ — ${merged.length - existing.length} new, ${merged.length} expenses in total.`;
 });
 
 async function updateBackupBanner(count) {

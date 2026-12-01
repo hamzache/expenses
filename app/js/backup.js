@@ -54,8 +54,19 @@ export function parseBackup(text) {
   return { ok: true, categories, expenses };
 }
 
+// Restore only adds what's missing: anything already on the phone (including later edits) is kept.
 export function mergeExpenses(existing, incoming) {
   const map = new Map(existing.map((e) => [e.id, e]));
-  for (const e of incoming) map.set(e.id, e);
+  for (const e of incoming) if (!map.has(e.id)) map.set(e.id, e);
   return [...map.values()];
+}
+
+// Current categories first, then any from the backup that are missing (trimmed, no blanks, no duplicates).
+export function mergeCategories(current, incoming) {
+  const out = [];
+  for (const c of [...current, ...incoming]) {
+    const v = String(c ?? '').trim();
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
 }
