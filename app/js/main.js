@@ -471,8 +471,15 @@ self.addEventListener('db-blocked', () => {
 
 // ---------- app lifecycle ----------
 let hiddenAt = 0;
+let updateReady = false;
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) updateReady = true; });
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
+  // A new version was installed while this one was running: load it now, between uses.
+  if (updateReady && !document.querySelector('dialog[open]') && !$('add-amount').value) { location.reload(); return; }
   // Reopened from the side button / Back-Tap: go straight to Add.
   if (Date.now() - hiddenAt > RETURN_TO_ADD_AFTER_MS && !document.querySelector('dialog[open]')) {
     state.month = monthKey(nowLocal());
