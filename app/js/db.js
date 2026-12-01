@@ -1,18 +1,25 @@
-// Thin promise wrapper over IndexedDB. DB "expenses" v1: stores "expenses" (keyPath id), "settings" (keyPath key).
+// Thin promise wrapper over IndexedDB. DB "expenses" v2: stores "expenses" (keyPath id),
+// "settings" (keyPath key), "cash" (keyPath id; pocket add/correct events, added in v2).
 
 let dbPromise;
 
 function open() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open('expenses', 1);
+      const req = indexedDB.open('expenses', 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('expenses')) db.createObjectStore('expenses', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('cash')) db.createObjectStore('cash', { keyPath: 'id' });
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => { db.close(); dbPromise = undefined; };
+        resolve(db);
+      };
+      req.onerror = () => { dbPromise = undefined; reject(req.error); };
+      req.onblocked = () => console.warn('Database upgrade waiting for another open copy of the app to close');
     });
   }
   return dbPromise;
@@ -49,3 +56,30 @@ export async function getSetting(key, fallback) {
 }
 
 export const setSetting = (key, value) => run('settings', 'readwrite', (s) => s.put({ key, value }));
+
+export const addCash = (c) => run('cash', 'readwrite', (s) => s.add(c));
+export const updateCash = (c) => run('cash', 'readwrite', (s) => s.put(c));
+export const deleteCash = (id) => run('cash', 'readwrite', (s) => s.delete(id));
+export const listCash = () => run('cash', 'readonly', (s) => s.getAll());
+export const replaceAllCash = (list) =>
+  run('cash', 'readwrite', (s) => {
+    s.clear();
+    for (const c of list) s.put(c);
+  });
+
+// Restore writes expenses and pocket history in ONE transaction: all or nothing.
+export async function replaceAllData(expenses, cash) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['expenses', 'cash'], 'readwrite');
+    const es = tx.objectStore('expenses');
+    const cs = tx.objectStore('cash');
+    es.clear();
+    cs.clear();
+    for (const e of expenses) es.put(e);
+    for (const c of cash) cs.put(c);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
