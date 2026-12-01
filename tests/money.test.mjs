@@ -19,3 +19,7 @@ test('formats DH', () => {
   assert.equal(formatDH(1250), '12,50 DH');
   assert.equal(formatDH(125050), '1 250,50 DH');
 });
+
+test('formats negative DH', () => {
+  assert.equal(formatDH(-5000), '-50 DH');
+});
