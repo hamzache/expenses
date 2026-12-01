@@ -14,6 +14,7 @@
   <main>
     <!-- ADD -->
     <section id="screen-add" class="screen" aria-label="Add expense">
+      <button type="button" class="pocket-line" id="pocket-line"></button>
       <form id="add-form" class="expense-form" novalidate autocomplete="off">
         <label class="amount-wrap">
           <span class="sr">Amount</span>
@@ -30,6 +31,22 @@
         <button class="primary" type="submit">Save</button>
       </form>
       <div class="toast" id="toast" aria-live="polite"></div>
+    </section>
+
+    <!-- POCKET -->
+    <section id="screen-pocket" class="screen" aria-label="Pocket" hidden>
+      <div class="total-card pocket-card">
+        <div class="total-label">In pocket</div>
+        <div class="total" id="pocket-balance"></div>
+        <div class="compare" id="pocket-since"></div>
+      </div>
+      <div class="row pocket-actions">
+        <button class="primary" id="pocket-add">+ Add money</button>
+        <button id="pocket-set">Correct balance</button>
+      </div>
+      <h2 class="list-title" id="pocket-hist-title">History</h2>
+      <ul class="exp-list" id="pocket-items"></ul>
+      <p class="empty" id="pocket-empty" hidden>Tap “+ Add money” when you take cash with you.</p>
     </section>
 
     <!-- SUMMARY -->
@@ -59,8 +76,40 @@
 
   <nav class="tabs">
     <button data-tab="add" aria-current="page"><span>＋</span>Add</button>
+    <button data-tab="pocket"><span>◎</span>Pocket</button>
     <button data-tab="summary"><span>◔</span>Summary</button>
   </nav>
+
+  <!-- POCKET ADD / CORRECT / EDIT -->
+  <dialog id="cash-dialog">
+    <form id="cash-form" class="expense-form" method="dialog" novalidate autocomplete="off">
+      <h2 id="cash-title"></h2>
+      <p class="hint" id="cash-hint"></p>
+      <label class="amount-wrap small">
+        <span class="sr">Amount</span>
+        <input id="cash-amount" inputmode="decimal" placeholder="0">
+        <span class="unit">DH</span>
+      </label>
+      <p class="error" id="cash-error" role="alert"></p>
+      <input class="note" id="cash-note" placeholder="Note (optional)" maxlength="80">
+      <input type="datetime-local" id="cash-date">
+      <div class="row">
+        <button type="button" class="danger" id="cash-delete">Delete</button>
+        <button type="button" id="cash-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- EMPTY POCKET ALERT -->
+  <dialog id="alert-dialog" class="alert">
+    <div class="alert-body">
+      <div class="alert-icon" aria-hidden="true">!</div>
+      <h2>Your pocket is empty</h2>
+      <p id="alert-text"></p>
+      <button class="primary" id="alert-ok">OK</button>
+    </div>
+  </dialog>
 
   <!-- EDIT -->
   <dialog id="edit-dialog">
@@ -93,6 +142,10 @@
         <input id="cat-new" placeholder="New category" maxlength="30">
         <button type="submit">Add</button>
       </form>
+      <h3>Pocket</h3>
+      <label class="setting-row">Warn me when less than
+        <span class="inline-amount"><input id="low-limit" inputmode="decimal" maxlength="8"> DH</span>
+      </label>
       <h3>Your data</h3>
       <p class="hint" id="last-backup"></p>
       <div class="stack">

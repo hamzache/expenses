@@ -1,11 +1,13 @@
 import { parseAmount, formatDH } from './money.js';
 import { monthKey, summarizeMonth, previousMonth, nextMonth } from './summary.js';
-import { toBackupJSON, toCSV, parseBackup, mergeExpenses, mergeCategories } from './backup.js';
+import { toBackupJSON, toCSV, parseBackup, mergeExpenses, mergeCategories, mergeById } from './backup.js';
+import { computeBalance, pocketAlert, sortCashEvents } from './pocket.js';
 import * as db from './db.js';
 
 const DEFAULT_CATEGORIES = ['Groceries', 'Eating out & café', 'Transport', 'Bills', 'Shopping', 'Health', 'Family', 'Other'];
 const BACKUP_EVERY_DAYS = 30;
 const RETURN_TO_ADD_AFTER_MS = 30_000;
+const DEFAULT_LOW_LIMIT = 10000; // 100 DH
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -14,7 +16,7 @@ const el = (tag, props = {}, ...children) => {
   return n;
 };
 
-const state = { categories: [...DEFAULT_CATEGORIES], month: '', addCat: null, editCat: null, editing: null };
+const state = { categories: [...DEFAULT_CATEGORIES], month: '', addCat: null, editCat: null, editing: null, cashEditing: null, cashType: 'add', lowLimit: DEFAULT_LOW_LIMIT };
 
 // ---------- helpers ----------
 function nowLocal() {
@@ -30,12 +32,12 @@ const dayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeri
 const monthFmt = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 1500) {
   const t = $('toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 1500);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 function renderCatButtons(container, selected, onPick) {
@@ -57,6 +59,7 @@ function renderCatButtons(container, selected, onPick) {
 // ---------- tabs ----------
 function showTab(name) {
   $('screen-add').hidden = name !== 'add';
+  $('screen-pocket').hidden = name !== 'pocket';
   $('screen-summary').hidden = name !== 'summary';
   for (const b of document.querySelectorAll('.tabs button')) {
     if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
@@ -64,7 +67,10 @@ function showTab(name) {
   }
   if (name === 'add') {
     resetAddDate();
+    renderPocketLine();
     $('add-amount').focus();
+  } else if (name === 'pocket') {
+    renderPocket();
   } else {
     renderSummary();
   }
@@ -94,7 +100,14 @@ $('add-form').addEventListener('submit', async (ev) => {
     console.error(err);
     return;
   }
+  const pocket = await getPocket();
   toast(`Saved ✓  ${formatDH(parsed.centimes)} · ${state.addCat}`);
+  if (pocket.hasPocket) {
+    const alert = pocketAlert(pocket.balance, state.lowLimit);
+    if (alert?.level === 'empty') showEmptyAlert(pocket.balance);
+    else if (alert?.level === 'low') toast(`Saved ✓  Only ${formatDH(pocket.balance)} left in your pocket`, 3000);
+  }
+  renderPocketLine(pocket);
   $('add-amount').value = '';
   $('add-note').value = '';
   $('add-error').textContent = '';
@@ -107,6 +120,117 @@ $('add-form').addEventListener('submit', async (ev) => {
   $('add-amount').focus();
 });
 $('add-amount').addEventListener('input', () => { $('add-error').textContent = ''; });
+
+// ---------- pocket ----------
+async function getPocket() {
+  const [expenses, cash] = await Promise.all([db.listExpenses(), db.listCash()]);
+  return { ...computeBalance(expenses, cash), cash };
+}
+async function renderPocketLine(pocket) {
+  pocket ??= await getPocket();
+  const line = $('pocket-line');
+  line.className = 'pocket-line';
+  if (!pocket.hasPocket) {
+    line.replaceChildren(el('span', { textContent: 'Set your pocket money' }), el('span', { textContent: '›' }));
+    return;
+  }
+  if (pocket.balance < 0) line.classList.add('neg');
+  else if (pocket.balance < state.lowLimit) line.classList.add('low');
+  line.replaceChildren(el('span', {}, 'In pocket: ', el('b', { textContent: formatDH(pocket.balance) })), el('span', { textContent: '›' }));
+}
+$('pocket-line').addEventListener('click', () => showTab('pocket'));
+
+async function renderPocket() {
+  const pocket = await getPocket();
+  const bal = $('pocket-balance');
+  bal.textContent = formatDH(pocket.balance);
+  bal.classList.toggle('neg', pocket.balance < 0);
+  $('pocket-since').textContent = pocket.hasPocket
+    ? (pocket.balance <= 0 ? 'Your pocket is empty · ' : '') + `counting since ${dayFmt.format(localDate(pocket.since))}`
+    : '';
+  const items = sortCashEvents(pocket.cash);
+  $('pocket-items').replaceChildren(...items.map((c) => {
+    const isAdd = c.type === 'add';
+    const b = el('button', { type: 'button' },
+      el('span', { className: 'what', textContent: isAdd ? 'Added' : 'Corrected balance' }),
+      el('span', { className: `amt${isAdd ? ' plus' : ''}`, textContent: `${isAdd ? '+ ' : '= '}${formatDH(c.amount)}` }),
+      el('span', { className: 'sub', textContent: dayFmt.format(localDate(c.date)) + (c.note ? ` · ${c.note}` : '') }));
+    b.addEventListener('click', () => openCash(c.type, c));
+    return el('li', {}, b);
+  }));
+  $('pocket-hist-title').hidden = items.length === 0;
+  $('pocket-empty').hidden = items.length !== 0;
+}
+
+function parseCashAmount(text, type) {
+  // A correction may be 0 ("my pocket is empty"); money added must be > 0.
+  if (type === 'set' && /^\s*0+([.,]0{1,2})?\s*$/.test(String(text))) return { ok: true, centimes: 0 };
+  return parseAmount(text);
+}
+function openCash(type, existing = null) {
+  state.cashType = type;
+  state.cashEditing = existing;
+  $('cash-title').textContent = type === 'add'
+    ? (existing ? 'Edit money added' : 'Add money')
+    : (existing ? 'Edit correction' : 'Correct balance');
+  $('cash-hint').textContent = type === 'add'
+    ? 'Cash you put in your pocket. It is added to what is left.'
+    : 'Count your cash and enter the real amount. The app starts counting from this number.';
+  $('cash-amount').value = existing ? (existing.amount / 100).toFixed(existing.amount % 100 ? 2 : 0).replace('.', ',') : '';
+  $('cash-note').value = existing?.note ?? '';
+  $('cash-date').value = existing?.date ?? nowLocal();
+  $('cash-error').textContent = '';
+  $('cash-delete').hidden = !existing;
+  $('cash-dialog').showModal();
+  $('cash-amount').focus();
+}
+$('pocket-add').addEventListener('click', () => openCash('add'));
+$('pocket-set').addEventListener('click', () => openCash('set'));
+$('cash-cancel').addEventListener('click', () => $('cash-dialog').close());
+$('cash-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const parsed = parseCashAmount($('cash-amount').value, state.cashType);
+  if (!parsed.ok) { $('cash-error').textContent = parsed.error; return; }
+  if (!$('cash-date').value) { $('cash-error').textContent = 'Pick a date'; return; }
+  const rec = {
+    id: state.cashEditing?.id ?? crypto.randomUUID(),
+    type: state.cashType,
+    amount: parsed.centimes,
+    note: $('cash-note').value.trim(),
+    date: $('cash-date').value,
+  };
+  try {
+    await (state.cashEditing ? db.updateCash(rec) : db.addCash(rec));
+  } catch (err) {
+    console.error(err);
+    $('cash-error').textContent = 'Could not save. Please try again.';
+    return;
+  }
+  $('cash-dialog').close();
+  toast(state.cashType === 'add' ? `Added ✓  ${formatDH(rec.amount)}` : 'Balance corrected ✓');
+  renderPocket();
+});
+$('cash-delete').addEventListener('click', async () => {
+  if (!confirm('Delete this entry from your pocket history?')) return;
+  try {
+    await db.deleteCash(state.cashEditing.id);
+  } catch (err) {
+    console.error(err);
+    $('cash-error').textContent = 'Could not delete. Please try again.';
+    return;
+  }
+  $('cash-dialog').close();
+  renderPocket();
+});
+
+function showEmptyAlert(balance) {
+  $('alert-text').textContent = balance < 0
+    ? `You have spent ${formatDH(-balance)} more than the cash you added. Add money or correct the balance in Pocket.`
+    : 'You have spent all the cash you added. Add money in Pocket when you take more.';
+  $('alert-dialog').showModal();
+  if ('vibrate' in navigator) navigator.vibrate([120, 80, 120]);
+}
+$('alert-ok').addEventListener('click', () => $('alert-dialog').close());
 
 // ---------- summary ----------
 async function renderSummary() {
@@ -233,6 +357,14 @@ $('cat-add').addEventListener('submit', (ev) => {
   saveCategories();
 });
 
+$('low-limit').addEventListener('change', async () => {
+  const parsed = parseAmount($('low-limit').value);
+  if (!parsed.ok) { $('low-limit').value = (state.lowLimit / 100).toString().replace('.', ','); return; }
+  state.lowLimit = parsed.centimes;
+  await db.setSetting('lowLimit', state.lowLimit);
+  toast(`Warning below ${formatDH(state.lowLimit)}`);
+});
+
 async function renderLastBackup() {
   const last = await db.getSetting('lastBackupAt', null);
   $('last-backup').textContent = last
@@ -242,6 +374,7 @@ async function renderLastBackup() {
 $('open-settings').addEventListener('click', async () => {
   $('restore-msg').textContent = '';
   renderCatEditor();
+  $('low-limit').value = (state.lowLimit / 100).toString().replace('.', ',');
   await renderLastBackup();
   $('settings-dialog').showModal();
 });
@@ -269,7 +402,7 @@ const today = () => nowLocal().slice(0, 10);
 
 async function doBackup() {
   const all = await db.listExpenses();
-  const done = await shareOrDownload(`expenses-backup-${today()}.json`, toBackupJSON(all, state.categories), 'application/json');
+  const done = await shareOrDownload(`expenses-backup-${today()}.json`, toBackupJSON(all, state.categories, await db.listCash()), 'application/json');
   if (done) {
     await db.setSetting('lastBackupAt', new Date().toISOString());
     toast('Backup saved ✓');
@@ -292,7 +425,7 @@ $('do-restore').addEventListener('change', async (ev) => {
   try {
     const existing = await db.listExpenses();
     const merged = mergeExpenses(existing, r.expenses);
-    await db.replaceAllExpenses(merged);
+    await db.replaceAllData(merged, mergeById(await db.listCash(), r.cashEvents));
     state.categories = mergeCategories(state.categories, r.categories);
     await saveCategories();
     $('restore-msg').textContent = `Restored ✓ — ${merged.length - existing.length} new, ${merged.length} expenses in total.`;
@@ -328,9 +461,11 @@ document.addEventListener('visibilitychange', () => {
 
 async function init() {
   state.categories = await db.getSetting('categories', [...DEFAULT_CATEGORIES]);
+  state.lowLimit = await db.getSetting('lowLimit', DEFAULT_LOW_LIMIT);
   state.month = monthKey(nowLocal());
   renderCatButtons($('add-cats'), null, pickAddCat);
-  showTab(new URLSearchParams(location.search).get('tab') === 'summary' ? 'summary' : 'add');
+  const tab = new URLSearchParams(location.search).get('tab');
+  showTab(['summary', 'pocket'].includes(tab) ? tab : 'add');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 }

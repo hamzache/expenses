@@ -1,10 +1,10 @@
 // Stale-while-revalidate: open instantly from cache (fast + offline), refresh the cache in the
 // background so the next launch gets any new version — even if VERSION isn't bumped.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `expenses-${VERSION}`;
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
-  'js/main.js', 'js/money.js', 'js/summary.js', 'js/backup.js', 'js/db.js',
+  'js/main.js', 'js/money.js', 'js/summary.js', 'js/backup.js', 'js/db.js', 'js/pocket.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
