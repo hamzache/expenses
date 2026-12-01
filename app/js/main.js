@@ -1,7 +1,7 @@
 import { parseAmount, formatDH } from './money.js';
 import { monthKey, summarizeMonth, previousMonth, nextMonth } from './summary.js';
 import { toBackupJSON, toCSV, parseBackup, mergeExpenses, mergeCategories, mergeById } from './backup.js';
-import { computeBalance, pocketAlert, sortCashEvents } from './pocket.js';
+import { computeBalance, pocketAlert, sortCashEvents, countsInPocket } from './pocket.js';
 import * as db from './db.js';
 
 const DEFAULT_CATEGORIES = ['Groceries', 'Eating out & café', 'Transport', 'Bills', 'Shopping', 'Health', 'Family', 'Other'];
@@ -67,7 +67,7 @@ function showTab(name) {
   }
   if (name === 'add') {
     resetAddDate();
-    renderPocketLine();
+    renderPocketLine().catch(console.error);
     $('add-amount').focus();
   } else if (name === 'pocket') {
     renderPocket();
@@ -92,22 +92,35 @@ $('add-form').addEventListener('submit', async (ev) => {
   const parsed = parseAmount($('add-amount').value);
   if (!parsed.ok) { $('add-error').textContent = parsed.error; $('add-amount').focus(); return; }
   if (!state.addCat) { $('add-error').textContent = 'Pick a category'; return; }
+  if (state.saving) return; // ignore double taps while a save is in progress
   const date = $('add-date').dataset.touched && $('add-date').value ? $('add-date').value : nowLocal();
+  const expense = { id: crypto.randomUUID(), amount: parsed.centimes, category: state.addCat, note: $('add-note').value.trim(), date, createdAt: Date.now() };
+  const saveBtn = $('add-form').querySelector('button[type="submit"]');
+  state.saving = true;
+  saveBtn.disabled = true;
   try {
-    await db.addExpense({ id: crypto.randomUUID(), amount: parsed.centimes, category: state.addCat, note: $('add-note').value.trim(), date });
+    await db.addExpense(expense);
   } catch (err) {
     $('add-error').textContent = 'Could not save. Please try again.';
     console.error(err);
     return;
+  } finally {
+    state.saving = false;
+    saveBtn.disabled = false;
   }
-  const pocket = await getPocket();
   toast(`Saved ✓  ${formatDH(parsed.centimes)} · ${state.addCat}`);
-  if (pocket.hasPocket) {
-    const alert = pocketAlert(pocket.balance, state.lowLimit);
-    if (alert?.level === 'empty') showEmptyAlert(pocket.balance);
-    else if (alert?.level === 'low') toast(`Saved ✓  Only ${formatDH(pocket.balance)} left in your pocket`, 3000);
+  // The expense is saved; a pocket problem must never make it look unsaved.
+  try {
+    const pocket = await getPocket();
+    if (countsInPocket(pocket, expense)) {
+      const alert = pocketAlert(pocket.balance, state.lowLimit);
+      if (alert?.level === 'empty') showEmptyAlert(pocket.balance);
+      else if (alert?.level === 'low') toast(`Saved ✓  Only ${formatDH(pocket.balance)} left in your pocket`, 3000);
+    }
+    renderPocketLine(pocket).catch(console.error);
+  } catch (err) {
+    console.error(err);
   }
-  renderPocketLine(pocket);
   $('add-amount').value = '';
   $('add-note').value = '';
   $('add-error').textContent = '';
@@ -192,8 +205,10 @@ $('cash-form').addEventListener('submit', async (ev) => {
   const parsed = parseCashAmount($('cash-amount').value, state.cashType);
   if (!parsed.ok) { $('cash-error').textContent = parsed.error; return; }
   if (!$('cash-date').value) { $('cash-error').textContent = 'Pick a date'; return; }
+  if ($('cash-date').value > nowLocal()) { $('cash-error').textContent = 'The date can’t be in the future.'; return; }
   const rec = {
     id: state.cashEditing?.id ?? crypto.randomUUID(),
+    createdAt: state.cashEditing ? state.cashEditing.createdAt : Date.now(),
     type: state.cashType,
     amount: parsed.centimes,
     note: $('cash-note').value.trim(),
@@ -421,7 +436,7 @@ $('do-restore').addEventListener('change', async (ev) => {
   if (!f) return;
   const r = parseBackup(await f.text());
   if (!r.ok) { $('restore-msg').textContent = r.error; return; }
-  if (!confirm(`Restore ${r.expenses.length} expenses from this backup? Only missing expenses are added; nothing on this phone is changed or removed.`)) return;
+  if (!confirm(`Restore ${r.expenses.length} expenses from this backup? Only missing expenses and pocket entries are added; nothing on this phone is changed or removed.`)) return;
   try {
     const existing = await db.listExpenses();
     const merged = mergeExpenses(existing, r.expenses);
@@ -446,6 +461,12 @@ async function updateBackupBanner(count) {
 $('banner-dismiss').addEventListener('click', async () => {
   await db.setSetting('bannerDismissedAt', new Date().toISOString());
   $('backup-banner').hidden = true;
+});
+
+self.addEventListener('db-blocked', () => {
+  const msg = 'Another copy of Expenses is open (maybe a browser tab). Close it, then reopen the app.';
+  $('add-error').textContent = msg;
+  toast(msg, 8000);
 });
 
 // ---------- app lifecycle ----------

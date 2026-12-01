@@ -61,12 +61,16 @@ export function parseBackup(text) {
   }
   const expenses = data.expenses.map((e) => ({
     id: e.id, amount: e.amount, category: e.category, note: e.note ?? '', date: e.date,
+    ...(Number.isFinite(e.createdAt) ? { createdAt: e.createdAt } : {}),
   }));
   const rawCash = data.version >= 2 && Array.isArray(data.cashEvents) ? data.cashEvents : [];
   for (const c of rawCash) {
     if (!validCash(c)) return { ok: false, error: 'The backup file is damaged. Nothing was changed.' };
   }
-  const cashEvents = rawCash.map((c) => ({ id: c.id, type: c.type, amount: c.amount, note: c.note ?? '', date: c.date }));
+  const cashEvents = rawCash.map((c) => ({
+    id: c.id, type: c.type, amount: c.amount, note: c.note ?? '', date: c.date,
+    ...(Number.isFinite(c.createdAt) ? { createdAt: c.createdAt } : {}),
+  }));
   return { ok: true, categories, expenses, cashEvents };
 }
 

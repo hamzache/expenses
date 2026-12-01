@@ -19,7 +19,8 @@ function open() {
         resolve(db);
       };
       req.onerror = () => { dbPromise = undefined; reject(req.error); };
-      req.onblocked = () => console.warn('Database upgrade waiting for another open copy of the app to close');
+      // An old copy of the app (another tab/window) is still open and blocks the upgrade.
+      req.onblocked = () => self.dispatchEvent(new CustomEvent('db-blocked'));
     });
   }
   return dbPromise;

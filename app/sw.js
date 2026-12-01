@@ -1,6 +1,7 @@
-// Stale-while-revalidate: open instantly from cache (fast + offline), refresh the cache in the
-// background so the next launch gets any new version — even if VERSION isn't bumped.
-const VERSION = 'v3';
+// Each release gets its own cache, filled all-or-nothing at install, so the app never runs a
+// mix of old and new files. VERSION is stamped with the commit id by the deploy workflow, so
+// every deploy installs fresh files; the browser re-checks sw.js on launch.
+const VERSION = 'dev';
 const CACHE = `expenses-${VERSION}`;
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
@@ -29,18 +30,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const key = req.mode === 'navigate' ? './' : req;
-    const hit = await cache.match(key, { ignoreSearch: true });
-    const refresh = fetch(req, { cache: 'no-cache' })
-      .then((res) => {
-        if (res.ok) cache.put(key, res.clone());
-        return res;
-      })
-      .catch(() => undefined);
-    if (hit) {
-      e.waitUntil(refresh);
-      return hit;
-    }
-    return (await refresh) || Response.error();
+    const hit = await cache.match(req.mode === 'navigate' ? './' : req, { ignoreSearch: true });
+    return hit || fetch(req); // never writes to the cache outside install
   })());
 });

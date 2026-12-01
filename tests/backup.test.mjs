@@ -80,3 +80,11 @@ test('mergeById keeps existing and never duplicates', () => {
   assert.equal(m.length, 3);
   assert.equal(m.find((x) => x.id === 'c1').amount, 100000);
 });
+
+test('createdAt survives a backup round-trip', () => {
+  const e = [{ ...exps[0], createdAt: 123 }];
+  const c = [{ ...cash[0], createdAt: 456 }];
+  const r = parseBackup(toBackupJSON(e, cats, c));
+  assert.equal(r.expenses[0].createdAt, 123);
+  assert.equal(r.cashEvents[0].createdAt, 456);
+});
