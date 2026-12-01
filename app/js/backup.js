@@ -1,8 +1,8 @@
 const DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
-export function toBackupJSON(expenses, categories) {
+export function toBackupJSON(expenses, categories, cashEvents = []) {
   return JSON.stringify(
-    { app: 'expenses', version: 1, exportedAt: new Date().toISOString(), categories, expenses },
+    { app: 'expenses', version: 2, exportedAt: new Date().toISOString(), categories, expenses, cashEvents },
     null,
     1,
   );
@@ -33,6 +33,17 @@ function validExpense(e) {
   );
 }
 
+function validCash(c) {
+  return (
+    c && typeof c === 'object' &&
+    typeof c.id === 'string' && c.id !== '' &&
+    (c.type === 'add' || c.type === 'set') &&
+    Number.isSafeInteger(c.amount) && (c.type === 'add' ? c.amount > 0 : c.amount >= 0) &&
+    typeof (c.note ?? '') === 'string' &&
+    typeof c.date === 'string' && DATE_RE.test(c.date)
+  );
+}
+
 export function parseBackup(text) {
   let data;
   try {
@@ -43,7 +54,7 @@ export function parseBackup(text) {
   if (!data || data.app !== 'expenses' || !Array.isArray(data.expenses)) {
     return { ok: false, error: 'This file is not an Expenses backup.' };
   }
-  if (data.version !== 1) return { ok: false, error: 'This backup was made by a newer version of the app.' };
+  if (data.version !== 1 && data.version !== 2) return { ok: false, error: 'This backup was made by a newer version of the app.' };
   const categories = Array.isArray(data.categories) ? data.categories.filter((c) => typeof c === 'string' && c.trim()) : [];
   for (const e of data.expenses) {
     if (!validExpense(e)) return { ok: false, error: 'The backup file is damaged. Nothing was changed.' };
@@ -51,15 +62,21 @@ export function parseBackup(text) {
   const expenses = data.expenses.map((e) => ({
     id: e.id, amount: e.amount, category: e.category, note: e.note ?? '', date: e.date,
   }));
-  return { ok: true, categories, expenses };
+  const rawCash = data.version >= 2 && Array.isArray(data.cashEvents) ? data.cashEvents : [];
+  for (const c of rawCash) {
+    if (!validCash(c)) return { ok: false, error: 'The backup file is damaged. Nothing was changed.' };
+  }
+  const cashEvents = rawCash.map((c) => ({ id: c.id, type: c.type, amount: c.amount, note: c.note ?? '', date: c.date }));
+  return { ok: true, categories, expenses, cashEvents };
 }
 
 // Restore only adds what's missing: anything already on the phone (including later edits) is kept.
-export function mergeExpenses(existing, incoming) {
+export function mergeById(existing, incoming) {
   const map = new Map(existing.map((e) => [e.id, e]));
   for (const e of incoming) if (!map.has(e.id)) map.set(e.id, e);
   return [...map.values()];
 }
+export const mergeExpenses = mergeById;
 
 // Current categories first, then any from the backup that are missing (trimmed, no blanks, no duplicates).
 export function mergeCategories(current, incoming) {
